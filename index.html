@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="no"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Årskontroll – Web</title>
+<style>
+:root{--bg:#f6f9ff;--card:#fff;--text:#0f172a;--muted:#64748b;--primary:#5aa8ff;--stroke:#e2e8f0}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Arial,sans-serif}
+.container{max-width:1100px;margin:0 auto;padding:20px}
+.appbar{display:flex;align-items:center;gap:12px;margin-bottom:12px;background:linear-gradient(180deg,#eaf3ff,#fff);border:1px solid var(--stroke);border-radius:18px;padding:14px 16px}
+h1{font-size:22px;margin:0;font-weight:800}
+.btn{background:var(--primary);color:#fff;border:none;border-radius:12px;padding:10px 14px;font-weight:700;cursor:pointer}
+.btn.secondary{background:#fff;color:#0f172a;border:1px solid var(--stroke)}
+.card{background:#fff;border:1px solid var(--stroke);border-radius:16px;padding:16px;margin-bottom:14px}
+.label{font-size:12px;color:var(--muted);margin-bottom:6px}
+.input,select,textarea{width:100%;border:1px solid var(--stroke);border-radius:12px;padding:10px 12px}
+.row{display:grid;gap:12px}
+.row.two{grid-template-columns:1fr 1fr}
+.small{color:var(--muted);font-size:12px}
+.kundeitem{display:flex;justify-content:space-between;gap:10px;padding:10px;border:1px solid var(--stroke);border-radius:12px}
+.choices{display:flex;gap:8px;flex-wrap:wrap}
+.choice input{position:absolute;opacity:0}
+.choice label{display:inline-block;border:1px solid var(--stroke);border-radius:10px;padding:8px 12px;cursor:pointer;background:#fff;min-width:110px;text-align:center;font-weight:600}
+.choice input:checked+label{border-color:#5aa8ff;box-shadow:0 0 0 3px rgba(90,168,255,.2)}
+.choice.ok input:checked+label{background:#eaf6ff}
+.choice.warn input:checked+label{background:#ffecec;border-color:#ef4444;color:#b91c1c}
+.settings{padding:10px;border:1px dashed var(--stroke);border-radius:12px;background:#fff}
+</style></head>
+<body><div class="container"><div class="appbar"><h1>Årskontroll – Web</h1><div style='flex:1'></div></div><div id="root">Laster…</div></div>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script>
+(function(){const React=window.React,ReactDOM=window.ReactDOM;const{jsPDF}=window.jspdf||{};const e=React.createElement,F=React.Fragment;
+const LS="aarskontroll_store_v32";const load=()=>{try{return JSON.parse(localStorage.getItem(LS)||"{}")}catch{return{}}};const saveDeb=(()=>{let t=null;return s=>{clearTimeout(t);t=setTimeout(()=>localStorage.setItem(LS,JSON.stringify(s)),300)}})();
+const uid=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);const today=()=>new Date().toISOString().slice(0,10);
+const cleanType=t=>String(t||"").replace(/EN\s*\d+(\s*\/\s*EN\d+)*/gi,"").replace(/[–-]\s*/g,"").trim();
+const CHECKLISTS={"EN361 / EN358 / EN813 – Sele":["Merkelapp/ID lesbar og samsvarer med standard","Bånd/stropper uten kutt, rifter, oppflising eller misfarging","Sømmer intakte – ingen løse tråder","D-ringer/spenner uten rust/deformasjon/skarpe kanter","Justeringspunkter fungerer og holder posisjon","Polstring/festepunkter i god stand","Produsentens etikett/sertifisering lesbar","Utstyr rent/tørt/korrekt lagret","Ingen tegn til overbelastning/fall/modifikasjon"]};
+const PRODUCT_TYPES=Object.keys(CHECKLISTS);
+let proxyBaseURL=localStorage.getItem("proxyBaseURL")||"";
+async function proxyGet(path){const r=await fetch(`${proxyBaseURL}/api/contents?path=${encodeURIComponent(path)}`);if(!r.ok)throw new Error('GET '+path);return r.json();}
+async function proxyBatch(files,message){const r=await fetch(`${proxyBaseURL}/api/batch`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({files,message:message||"Årskontroll batch"})});if(!r.ok)throw new Error('BATCH');return r.json();}
+const GH={customers:"data/customers.json",individuals:"data/individuals.json",checks:"data/checks.json",items:"data/items.json",meta:"data/meta.json"};
+const Btn=p=>e("button",{className:"btn",...p},p.children),BtnS=p=>e("button",{className:"btn secondary",...p},p.children),BtnD=p=>e("button",{className:"btn",style:{background:"#ef4444"},...p},p.children);
+const Card=({title,children})=>e("div",{className:"card"},title?e("h3",null,title):null,children);const L=t=>e("div",{className:"label"},t);
+const Input=p=>e("input",{className:"input",...p});const TextArea=p=>e("textarea",{className:"input",...p});
+const ProductType=({value,onChange})=>e("select",{className:"input",value,onChange},e("option",{value:""},"Velg …"),...PRODUCT_TYPES.map(t=>e("option",{key:t,value:t},t)));
+const Choices=({name,value,onChange,labels})=>e("div",{className:"choices"},...labels.map(([val,txt,cls])=>e("div",{className:`choice ${cls||""}`},e("input",{id:`${name}-${val}`,type:"radio",name,value:val,checked:value===val,onChange:()=>onChange(val)}),e("label",{htmlFor:`${name}-${val}`},txt))));
+
+function App(){const[db,setDb]=React.useState(()=>({customers:[],individuals:[],checks:[],items:[],...load()}));React.useEffect(()=>saveDeb(db),[db]);
+const[view,setView]=React.useState("customers");const[currentCustomer,setCurrentCustomer]=React.useState(null);const[currentIndividual,setCurrentIndividual]=React.useState(null);
+const[cust,setCust]=React.useState({name:"",contact:"",phone:"",email:"",orgnr:"",street:"",zip:"",city:""});
+const[ind,setInd]=React.useState({name:"",type:"",serial:"",notes:""});
+const[check,setCheck]=React.useState({date:today(),inspector:"Bjørn Petersson",result:"OK",notes:""});const[items,setItems]=React.useState([]);const[photo,setPhoto]=React.useState(null);
+const[bFrom,setBFrom]=React.useState(today());const[bTo,setBTo]=React.useState(today());
+React.useEffect(()=>{if(view==="newCheck"&&currentIndividual&&items.length===0){setItems((CHECKLISTS[currentIndividual.type]||[]).map((l,i)=>({key:"k"+i,label:l,status:"OK",notes:""})));}},[view,currentIndividual]);
+const addCustomer=()=>{if(!cust.name.trim())return alert("Kundenavn må fylles ut");const c={id:uid(),...cust};setDb(s=>({...s,customers:[...s.customers,c]}));setCust({name:"",contact:"",phone:"",email:"",orgnr:"",street:"",zip:"",city:""});};
+const addIndividual=()=>{if(!currentCustomer)return alert("Velg kunde");if(!ind.name.trim())return alert("Navn må fylles ut");if(!ind.type)return alert("Velg type");const d={id:uid(),customerId:currentCustomer.id,...ind};setDb(s=>({...s,individuals:[...s.individuals,d]}));setInd({name:"",type:"",serial:"",notes:""});};
+const startChecklist=i=>{setCurrentIndividual(i);setItems((CHECKLISTS[i.type]||[]).map((l,ix)=>({key:"k"+ix,label:l,status:"OK",notes:""})));setPhoto(null);setCheck({date:today(),inspector:"Bjørn Petersson",result:"OK",notes:""});setView("newCheck");};
+const saveCheck=()=>{const y={id:uid(),individualId:currentIndividual.id,photo:photo||null,...check,nextDate:new Date(new Date(check.date).setFullYear(new Date(check.date).getFullYear()+1)).toISOString().slice(0,10)};const its=items.map(i=>({id:uid(),yearcheckId:y.id,...i}));setDb(s=>({...s,checks:[y,...s.checks],items:[...s.items,...its]}));setView("customerDetail");};
+const address=c=>[c.street,[c.zip,c.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+async function loadFromGitHub(){if(!proxyBaseURL)return alert("Sett Proxy URL i innstillinger");const out={};for(const[k,p]of Object.entries(GH)){const res=await proxyGet(p);out[k]=res.exists?res.content:(k==='meta'?{}:[]);}setDb({customers:out.customers,individuals:out.individuals,checks:out.checks,items:out.items});alert("Data hentet fra GitHub");}
+async function saveToGitHub(){if(!proxyBaseURL)return alert("Sett Proxy URL i innstillinger");const files=[{path:GH.customers,content:db.customers},{path:GH.individuals,content:db.individuals},{path:GH.checks,content:db.checks},{path:GH.items,content:db.items},{path:GH.meta,content:{updatedAt:new Date().toISOString()}}];await proxyBatch(files,"Årskontroll: oppdatert data");alert("Lagret til GitHub");}
+function Settings(){const[url,setUrl]=React.useState(proxyBaseURL);return e("div",{className:"settings"},e("div",null,e("div",{className:"label"},"Proxy URL (Cloudflare Worker)"),Input({value:url,onChange:ev=>setUrl(ev.target.value),placeholder:"https://...workers.dev"})),e("div",{style:{display:"flex",gap:8,marginTop:8}},BtnS({onClick:()=>{localStorage.setItem("proxyBaseURL",url);proxyBaseURL=url;alert("Lagret");}},"Lagre"),BtnS({onClick:loadFromGitHub},"Hent fra GitHub"),BtnS({onClick:saveToGitHub},"Last opp nå")));}
+function Customers(){return e(F,null,Card({title:"Innstillinger"},e(Settings)),Card({title:"Kunder"},db.customers.map(c=>e("div",{key:c.id,className:"kundeitem"},e("div",{onClick:()=>{setCurrentCustomer(c);setView('customerDetail');},style:{cursor:"pointer"}},e("div",{style:{fontWeight:800}},c.name),e("div",{className:"small"},address(c))),BtnS({onClick:()=>startChecklist({id:"tmp",name:"",type:"",serial:""})},""))),e("div",{className:"row two"},e("div",null,e("div",{className:"label"},"Kundenavn"),Input({value:cust.name,onChange:ev=>setCust({...cust,name:ev.target.value})})),e("div",null,e("div",{className:"label"},"Kontaktperson"),Input({value:cust.contact,onChange:ev=>setCust({...cust,contact:ev.target.value})}))),e("div",{className:"row two"},e("div",null,e("div",{className:"label"},"E-post"),Input({value:cust.email,onChange:ev=>setCust({...cust,email:ev.target.value})})),e("div",null,e("div",{className:"label"},"Telefon"),Input({value:cust.phone,onChange:ev=>setCust({...cust,phone:ev.target.value})}))),e("div",{className:"row two"},e("div",null,e("div",{className:"label"},"Gateadresse"),Input({value:cust.street,onChange:ev=>setCust({...cust,street:ev.target.value})})),e("div",null,e("div",{className:"label"},"Postnr og sted"),Input({value:(cust.zip||'')+' '+(cust.city||''),onChange:ev=>{const[v1,...v2]=ev.target.value.split(' ');setCust({...cust,zip:v1||'',city:v2.join(' ')})}}))),e("div",{style:{marginTop:8}},Btn({onClick:addCustomer},"Lagre kunde")));}
+function CustomerDetail(){const inds=db.individuals.filter(i=>i.customerId===currentCustomer.id);const checks=db.checks.filter(y=>inds.some(i=>i.id===y.individualId)).sort((a,b)=>b.date.localeCompare(a.date));return e(F,null,Card({title:"Kunde"},e("div",{style:{fontWeight:800}},currentCustomer.name),e("div",{className:"small"},address(currentCustomer)),BtnS({onClick:()=>setView('customers')},"Tilbake"),e("div",{className:"row two",style:{marginTop:8}},e("div",null,e("div",{className:"label"},"Fra dato"),Input({type:"date",value:bFrom,onChange:ev=>setBFrom(ev.target.value)})),e("div",null,e("div",{className:"label"},"Til dato"),Input({type:"date",value:bTo,onChange:ev=>setBTo(ev.target.value)})))),Card({title:"Legg til individ"},e("div",{className:"row two"},e("div",null,e("div",{className:"label"},"Navn"),Input({value:ind.name,onChange:ev=>setInd({...ind,name:ev.target.value})})),e("div",null,e("div",{className:"label"},"Serienummer"),Input({value:ind.serial,onChange:ev=>setInd({...ind,serial:ev.target.value})}))),e("div",{className:"row two"},e("div",null,e("div",{className:"label"},"Type produkt"),ProductType({value:ind.type,onChange:ev=>setInd({...ind,type:ev.target.value})})),e("div",null,e("div",{className:"label"},"Notater"),TextArea({rows:3,value:ind.notes,onChange:ev=>setInd({...ind,notes:ev.target.value})}))),e("div",{style:{marginTop:8}},Btn({onClick:addIndividual},"Lagre individ"))),Card({title:"Individer"},inds.map(i=>e("div",{key:i.id,className:"kundeitem"},e("div",null,e("div",{style:{fontWeight:800}},i.name),e("div",{className:"small"},cleanType(i.type))),e("div",{style:{display:'flex',gap:8}},BtnS({onClick:()=>{setCurrentIndividual(i);setView('reports')}},"Se rapporter"),Btn({onClick:()=>startChecklist(i)},"Ny årskontroll"))))))}
+function Reports(){const list=db.checks.filter(c=>c.individualId===currentIndividual.id).sort((a,b)=>b.date.localeCompare(a.date));return Card({title:"Rapporter"},...list.map(y=>e("div",{key:y.id,className:"kundeitem"},e("div",null,`${y.date} – ${y.result}`)) ),e("div",{style:{marginTop:8}},BtnS({onClick:()=>setView('customerDetail')},"Tilbake")))}
+function NewCheck(){return Card({title:`Ny årskontroll – ${currentIndividual?currentIndividual.name:''}`},e("div",{className:"row two"},e("div",null,L("Dato"),Input({type:"date",value:check.date,onChange:ev=>setCheck({...check,date:ev.target.value})})),e("div",null,L("Kontrollør"),Input({value:check.inspector,onChange:ev=>setCheck({...check,inspector:ev.target.value})}))),e("div",{className:"row two"},e("div",null,L("Resultat"),Choices({name:"res",value:check.result,onChange:v=>setCheck({...check,result:v}),labels:[["OK","OK","ok"],["Underkjent","Underkjent","warn"]]})),e("div",null,L("Notater"),TextArea({rows:3,value:check.notes,onChange:ev=>setCheck({...check,notes:ev.target.value})}))),...items.map((it,ix)=>e("div",{key:it.key,className:"kundeitem"},e("div",{style:{flex:1}},e("div",{className:"small",style:{fontWeight:700}},it.label),Input({style:{marginTop:8},placeholder:"Notat",value:it.notes,onChange:ev=>setItems(p=>p.map((q,i)=>i===ix?{...q,notes:ev.target.value}:q))})),Choices({name:`st-${ix}`,value:it.status,onChange:v=>setItems(p=>p.map((q,i)=>i===ix?{...q,status:v}:q)),labels:[["OK","OK","ok"],["Anmerking","Anmerking","warn"]]}))),e("div",{style:{marginTop:8}},BtnS({onClick:()=>setView('customerDetail')},"Avbryt")," ",Btn({onClick:saveCheck},"Lagre kontroll")))}
+return ReactDOM.createRoot(document.getElementById("root")).render(e(F,null,view==="customers"&&e(Customers),view==="customerDetail"&&currentCustomer&&e(CustomerDetail),view==="reports"&&currentIndividual&&e(Reports),view==="newCheck"&&currentIndividual&&e(NewCheck)));}
+)();
+</script></body></html>
